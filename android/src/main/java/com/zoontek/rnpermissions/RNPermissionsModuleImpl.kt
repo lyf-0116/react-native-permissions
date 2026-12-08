@@ -33,6 +33,8 @@ object RNPermissionsModuleImpl {
   private const val DENIED = "denied"
   private const val UNAVAILABLE = "unavailable"
   private const val BLOCKED = "blocked"
+  private const val SCHEDULE_EXACT_ALARM_PERMISSION = "android.permission.SCHEDULE_EXACT_ALARM"
+  private const val USE_FULL_SCREEN_INTENT_PERMISSION = "android.permission.USE_FULL_SCREEN_INTENT"
 
   // Based on https://developer.android.com/reference/android/Manifest.permission
   // Permissions not explicitly listed are considered available (API < 21)
@@ -92,25 +94,43 @@ object RNPermissionsModuleImpl {
   }
 
   fun canScheduleExactAlarms(reactContext: ReactApplicationContext, promise: Promise) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-      return promise.resolve(true)
-    }
-
-    val alarmManager = reactContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-    val canScheduleExactAlarms: Boolean = alarmManager?.canScheduleExactAlarms() ?: false
-
-    promise.resolve(canScheduleExactAlarms)
+    promise.resolve(isExactAlarmAllowed(reactContext))
   }
 
   fun canUseFullScreenIntent(reactContext: ReactApplicationContext, promise: Promise) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      return promise.resolve(true)
+    promise.resolve(isFullScreenIntentAllowed(reactContext))
+  }
+
+  private fun isExactAlarmAllowed(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      return true
     }
 
-    val notificationManager = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val canUseFullScreenIntent = notificationManager.canUseFullScreenIntent()
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+    return alarmManager?.canScheduleExactAlarms() ?: false
+  }
 
-    promise.resolve(canUseFullScreenIntent)
+  private fun isFullScreenIntentAllowed(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      return true
+    }
+
+    val notificationManager =
+      context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    return notificationManager?.canUseFullScreenIntent() ?: false
+  }
+
+  private fun isSpecialAccessPermission(permission: String): Boolean =
+    permission == SCHEDULE_EXACT_ALARM_PERMISSION ||
+      permission == USE_FULL_SCREEN_INTENT_PERMISSION
+
+  private fun isPermissionGranted(reactContext: ReactApplicationContext, permission: String): Boolean {
+    return when (permission) {
+      SCHEDULE_EXACT_ALARM_PERMISSION -> isExactAlarmAllowed(reactContext)
+      USE_FULL_SCREEN_INTENT_PERMISSION -> isFullScreenIntentAllowed(reactContext)
+      else ->
+        reactContext.baseContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    }
   }
 
   fun check(reactContext: ReactApplicationContext, permission: String, promise: Promise) {
@@ -118,9 +138,7 @@ object RNPermissionsModuleImpl {
       return promise.resolve(UNAVAILABLE)
     }
 
-    val context = reactContext.baseContext
-
-    if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+    if (isPermissionGranted(reactContext, permission)) {
       promise.resolve(GRANTED)
     } else {
       promise.resolve(DENIED)
@@ -141,7 +159,6 @@ object RNPermissionsModuleImpl {
 
   fun checkMultiple(reactContext: ReactApplicationContext, permissions: ReadableArray, promise: Promise) {
     val output: WritableMap = WritableNativeMap()
-    val context = reactContext.baseContext
 
     for (i in 0 until permissions.size()) {
       val permission = permissions.getString(i)
@@ -154,7 +171,7 @@ object RNPermissionsModuleImpl {
         permission,
         when {
           !isPermissionAvailable(permission) -> UNAVAILABLE
-          context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED -> GRANTED
+          isPermissionGranted(reactContext, permission) -> GRANTED
           else -> DENIED
         }
       )
@@ -172,6 +189,12 @@ object RNPermissionsModuleImpl {
   ) {
     if (!isPermissionAvailable(permission)) {
       return promise.resolve(UNAVAILABLE)
+    }
+
+    if (isSpecialAccessPermission(permission)) {
+      return promise.resolve(
+        if (isPermissionGranted(reactContext, permission)) GRANTED else BLOCKED
+      )
     }
 
     val context = reactContext.baseContext
@@ -238,6 +261,12 @@ object RNPermissionsModuleImpl {
 
       if (!isPermissionAvailable(permission)) {
         output.putString(permission, UNAVAILABLE)
+        checkedPermissionsCount++
+      } else if (isSpecialAccessPermission(permission)) {
+        output.putString(
+          permission,
+          if (isPermissionGranted(reactContext, permission)) GRANTED else BLOCKED
+        )
         checkedPermissionsCount++
       } else if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
         output.putString(permission, GRANTED)

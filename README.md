@@ -922,6 +922,15 @@ canUseFullScreenIntent()
   .catch(() => console.warn('Cannot check full screen intent using setting'));
 ```
 
+> [!NOTE]
+> `SCHEDULE_EXACT_ALARM` (Android 12+) and `USE_FULL_SCREEN_INTENT` (Android 14+) are
+> special-access permissions: they are declared in the manifest and stay granted at the
+> package level, while the user can revoke them from system settings. `check` and
+> `checkMultiple` therefore report the effective state from `canScheduleExactAlarms` and
+> `canUseFullScreenIntent` (`granted` / `denied`), and `request` resolves to `blocked` when
+> the setting is off (no runtime dialog is shown; use `openSettings('alarms')` or
+> `openSettings('fullscreen')`).
+
 #### openContactPicker (iOS 18+)
 
 Open a picker to update the contacts selection when `Contacts` permission is `limited`. This will reject if unsupported or if full permission is already `granted`.
